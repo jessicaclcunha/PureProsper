@@ -1,4 +1,8 @@
 import { useMemo } from "react";
+import { shiftMonth } from "../lib/dates";
+import {
+  totals, groupByMonth, monthTransactions, sumExpensesByCategory, isExpenseCategory,
+} from "../lib/finance";
 
 export const ACHIEVEMENTS = [
   { id:"first_transaction", icon:"🌱", title:"Primeiro Passo",        description:"Registou a primeira transação",               check:(tx)=>tx.length>=1 },
@@ -18,18 +22,12 @@ export const ACHIEVEMENTS = [
   { id:"savings_rate_30",   icon:"📈", title:"Taxa de Elite",         description:"Taxa de poupança acima de 30% num mês",       check:(tx)=>hasSavingsRate(tx,0.30) },
 ];
 
-export const generateChallenges = (transactions, categories, selectedDate) => {
+export const generateChallenges = (transactions, categories, selectedDate, symbol = "€") => {
   const { month, year } = selectedDate;
-  const monthTx = transactions.filter(t=>{const d=new Date(t.date);return d.getMonth()===month&&d.getFullYear()===year;});
-  const prevMonth = month===0?11:month-1;
-  const prevYear  = month===0?year-1:year;
-  const prevTx = transactions.filter(t=>{const d=new Date(t.date);return d.getMonth()===prevMonth&&d.getFullYear()===prevYear;});
-
-  const income   = monthTx.filter(t=>t.type==="income").reduce((s,t)=>s+t.amount,0);
-  const expenses = monthTx.filter(t=>t.type==="expense").reduce((s,t)=>s+t.amount,0);
-  const daysInMonth = new Date(year,month+1,0).getDate();
-  const today = new Date();
-  const currentDay = today.getMonth()===month&&today.getFullYear()===year ? today.getDate() : daysInMonth;
+  const monthTx = monthTransactions(transactions, month, year);
+  const prev = shiftMonth(selectedDate, -1);
+  const prevTx = monthTransactions(transactions, prev.month, prev.year);
+  const { income, expenses } = totals(monthTx);
 
   const challenges = [];
 
@@ -37,8 +35,8 @@ export const generateChallenges = (transactions, categories, selectedDate) => {
   const savingsTarget = income>0 ? Math.round(income*0.2) : 200;
   challenges.push({
     id:"save_20pct", icon:"💰", title:"Regra dos 20%",
-    description:`Poupa pelo menos ${savingsTarget}€ este mês`,
-    target:savingsTarget, current:Math.max(0,income-expenses), unit:"€", type:"progress",
+    description:`Poupa pelo menos ${savingsTarget}${symbol} este mês`,
+    target:savingsTarget, current:Math.max(0,income-expenses), unit:symbol, type:"progress",
   });
 
   // 3. Reduzir categoria top
@@ -50,9 +48,9 @@ export const generateChallenges = (transactions, categories, selectedDate) => {
     const target = Math.round(prevSpent*0.9);
     if (prevSpent>0) challenges.push({
       id:`reduce_${topCatId}`, icon:topCat.icon, title:`Reduzir ${topCat.name}`,
-      description:`Gasta menos de ${target}€ (−10% vs mês anterior)`,
+      description:`Gasta menos de ${target}${symbol} (−10% vs mês anterior)`,
       target, current:target-currSpent, currentRaw:currSpent, prevRaw:prevSpent,
-      unit:"€", type:"reduce", color:topCat.color,
+      unit:symbol, type:"reduce", color:topCat.color,
     });
   }
 
@@ -69,12 +67,10 @@ export const generateChallenges = (transactions, categories, selectedDate) => {
 /* ── Score (0-100) — troca consistência por taxa de poupança histórica ── */
 export const calculateScore = (transactions, categories, selectedDate) => {
   const { month, year } = selectedDate;
-  const monthTx = transactions.filter(t=>{const d=new Date(t.date);return d.getMonth()===month&&d.getFullYear()===year;});
+  const monthTx = monthTransactions(transactions, month, year);
   if (monthTx.length===0) return { score:0, breakdown:[] };
 
-  const income   = monthTx.filter(t=>t.type==="income").reduce((s,t)=>s+t.amount,0);
-  const expenses = monthTx.filter(t=>t.type==="expense").reduce((s,t)=>s+t.amount,0);
-  const balance  = income-expenses;
+  const { income, balance } = totals(monthTx);
 
   const breakdown = [];
 
@@ -88,13 +84,11 @@ export const calculateScore = (transactions, categories, selectedDate) => {
   breakdown.push({ label:"Taxa de poupança", score:Math.max(0,savingsScore), max:25, icon:"💰" });
 
   // 3. Orçamentos respeitados (25 pts)
-  const budgetCats = categories.filter(c=>(c.type==="expense"||!c.type)&&c.budget>0);
+  const budgetCats = categories.filter(c=>isExpenseCategory(c)&&c.budget>0);
   let budgetScore = 25;
   if (budgetCats.length>0) {
-    const exceeded = budgetCats.filter(cat=>{
-      const spent = monthTx.filter(t=>t.type==="expense"&&t.categoryId===cat.id).reduce((s,t)=>s+t.amount,0);
-      return spent>cat.budget;
-    }).length;
+    const spentByCat = sumExpensesByCategory(monthTx);
+    const exceeded = budgetCats.filter(cat=>(spentByCat.get(cat.id)||0)>cat.budget).length;
     budgetScore = Math.round(25*(1-exceeded/budgetCats.length));
   }
   breakdown.push({ label:"Orçamentos respeitados", score:budgetScore, max:25, icon:"🎯" });
@@ -123,92 +117,85 @@ export const calculateStreak = (transactions) => {
   return streak;
 };
 
-const useGamification = (transactions, categories, goals, selectedDate) => {
+const useGamification = (transactions, categories, goals, selectedDate, symbol = "€") => {
+  const { month, year } = selectedDate;
   return useMemo(()=>{
+    const period = { month, year };
     const streak = calculateStreak(transactions);
-    const unlockedIds = new Set(ACHIEVEMENTS.filter(a=>a.check(transactions,categories,goals)).map(a=>a.id));
-    const achievements = ACHIEVEMENTS.map(a=>({...a, unlocked:unlockedIds.has(a.id)}));
-    const { score, breakdown } = calculateScore(transactions,categories,selectedDate);
-    const challenges = generateChallenges(transactions,categories,selectedDate);
+    const achievements = ACHIEVEMENTS.map(a=>({
+      ...a,
+      description: a.description.replaceAll("€", symbol),
+      unlocked: a.check(transactions,categories,goals),
+    }));
+    const { score, breakdown } = calculateScore(transactions,categories,period);
+    const challenges = generateChallenges(transactions,categories,period,symbol);
     return { streak, achievements, score, breakdown, challenges };
-  }, [transactions, categories, goals, selectedDate]);
+  }, [transactions, categories, goals, month, year, symbol]);
 };
 
 export default useGamification;
 
 /* ── Helpers ── */
+const monthlyTotals = (tx) => [...groupByMonth(tx).entries()]
+  .sort((a, b) => a[0] - b[0])
+  .map(([key, list]) => ({ key, ...totals(list), list }));
+
 function hasPositiveMonth(tx) {
-  const m=groupByMonth(tx);
-  return Object.values(m).some(t=>{
-    const i=t.filter(x=>x.type==="income").reduce((s,x)=>s+x.amount,0);
-    const e=t.filter(x=>x.type==="expense").reduce((s,x)=>s+x.amount,0);
-    return i>e;
-  });
+  return monthlyTotals(tx).some(m => m.balance > 0);
 }
+/** Maior sequência de meses SEGUIDOS (sem buracos no calendário) com saldo positivo. */
 function countConsecutivePositiveMonths(tx) {
-  const m=groupByMonth(tx); const keys=Object.keys(m).sort();
-  let max=0,cur=0;
-  keys.forEach(k=>{
-    const t=m[k];
-    const i=t.filter(x=>x.type==="income").reduce((s,x)=>s+x.amount,0);
-    const e=t.filter(x=>x.type==="expense").reduce((s,x)=>s+x.amount,0);
-    if (i>e){cur++;max=Math.max(max,cur);}else cur=0;
-  });
+  let max = 0, cur = 0, prevKey = null;
+  for (const m of monthlyTotals(tx)) {
+    if (m.balance > 0) {
+      cur = prevKey !== null && m.key === prevKey + 1 && cur > 0 ? cur + 1 : 1;
+      max = Math.max(max, cur);
+    } else {
+      cur = 0;
+    }
+    prevKey = m.key;
+  }
   return max;
 }
-function hasMonthlySaving(tx,amount) {
-  const m=groupByMonth(tx);
-  return Object.values(m).some(t=>{
-    const i=t.filter(x=>x.type==="income").reduce((s,x)=>s+x.amount,0);
-    const e=t.filter(x=>x.type==="expense").reduce((s,x)=>s+x.amount,0);
-    return (i-e)>=amount;
+function hasMonthlySaving(tx, amount) {
+  return monthlyTotals(tx).some(m => m.balance >= amount);
+}
+function hasSavingsRate(tx, rate) {
+  return monthlyTotals(tx).some(m => m.income > 0 && m.balance / m.income >= rate);
+}
+/** Um mês (já terminado) com despesas em que todas as categorias com orçamento ficaram dentro do limite. */
+function withinBudgetAllCategories(tx, cats) {
+  const budgetCats = cats.filter(c => c.budget > 0 && isExpenseCategory(c));
+  if (budgetCats.length === 0) return false;
+  const now = new Date();
+  const currentKey = now.getFullYear() * 12 + now.getMonth();
+  return monthlyTotals(tx).some(m => {
+    if (m.key >= currentKey || m.expenseCount === 0) return false;
+    const spent = sumExpensesByCategory(m.list);
+    return budgetCats.every(cat => (spent.get(cat.id) || 0) <= cat.budget);
   });
 }
-function hasSavingsRate(tx,rate) {
-  const m=groupByMonth(tx);
-  return Object.values(m).some(t=>{
-    const i=t.filter(x=>x.type==="income").reduce((s,x)=>s+x.amount,0);
-    const e=t.filter(x=>x.type==="expense").reduce((s,x)=>s+x.amount,0);
-    return i>0&&(i-e)/i>=rate;
-  });
-}
-function withinBudgetAllCategories(tx,cats) {
-  const m=groupByMonth(tx);
-  return Object.values(m).some(t=>
-    cats.filter(c=>c.budget>0&&(c.type==="expense"||!c.type)).every(cat=>{
-      const spent=t.filter(x=>x.type==="expense"&&x.categoryId===cat.id).reduce((s,x)=>s+x.amount,0);
-      return spent<=cat.budget;
-    })
+function hasUsedCategoriesInMonth(tx, n) {
+  return monthlyTotals(tx).some(m =>
+    new Set(m.list.filter(t => t.categoryId != null).map(t => t.categoryId)).size >= n
   );
 }
-function hasUsedCategoriesInMonth(tx,n) {
-  const now=new Date();
-  const m=tx.filter(t=>{const d=new Date(t.date);return d.getMonth()===now.getMonth()&&d.getFullYear()===now.getFullYear();});
-  return new Set(m.filter(t=>t.categoryId).map(t=>t.categoryId)).size>=n;
-}
 function getTopExpenseCategory(tx) {
-  const totals={};
-  tx.filter(t=>t.type==="expense"&&t.categoryId).forEach(t=>{ totals[t.categoryId]=(totals[t.categoryId]||0)+t.amount; });
-  return Object.entries(totals).sort((a,b)=>b[1]-a[1])[0]?.[0];
-}
-function groupByMonth(tx) {
-  const map={};
-  tx.forEach(t=>{ const d=new Date(t.date); const k=`${d.getFullYear()}-${d.getMonth()}`; if(!map[k])map[k]=[]; map[k].push(t); });
-  return map;
+  let topId = null, topAmount = 0;
+  for (const [id, amount] of sumExpensesByCategory(tx)) {
+    if (amount > topAmount) { topId = id; topAmount = amount; }
+  }
+  return topId; // mantém o tipo original do id (número), para comparar com categories
 }
 function getHistoricalSavingsScore(transactions, currentMonth, currentYear) {
-  // Média da taxa de poupança dos últimos 3 meses (excluindo o atual)
-  let totalRate=0, count=0;
-  for (let i=1;i<=3;i++) {
-    let m=currentMonth-i, y=currentYear;
-    if (m<0){m+=12;y--;}
-    const tx=transactions.filter(t=>{const d=new Date(t.date);return d.getMonth()===m&&d.getFullYear()===y;});
-    if (tx.length===0) continue;
-    const inc=tx.filter(t=>t.type==="income").reduce((s,t)=>s+t.amount,0);
-    const exp=tx.filter(t=>t.type==="expense").reduce((s,t)=>s+t.amount,0);
-    if (inc>0) { totalRate+=(inc-exp)/inc; count++; }
+  // Média ponderada da taxa de poupança dos últimos 3 meses (excluindo o atual)
+  let income = 0, balance = 0;
+  for (let i = 1; i <= 3; i++) {
+    const { month, year } = shiftMonth({ month: currentMonth, year: currentYear }, -i);
+    const t = totals(monthTransactions(transactions, month, year));
+    income += t.income;
+    balance += t.balance;
   }
-  if (count===0) return 0;
-  const avgRate=totalRate/count;
-  return Math.min(20,Math.max(0,Math.round(avgRate*100)));
+  if (income <= 0) return 0;
+  return Math.min(20, Math.max(0, Math.round((balance / income) * 100)));
 }

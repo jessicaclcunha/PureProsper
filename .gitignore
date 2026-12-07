@@ -1,5 +1,6 @@
-*/.DS_Store
+.DS_Store
 .env
+.env.*
+!.env.example
 dist/
-DS_Store
 node_modules/

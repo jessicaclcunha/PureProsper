@@ -24,3 +24,26 @@ export const formatCurrency = (value, code = DEFAULT_CURRENCY, options = {}) => 
   }
   return n < 0 ? `-${amountStr}` : amountStr;
 };
+/**
+ * Converte o texto escrito pelo utilizador num número.
+ * Aceita vírgula ou ponto decimal ("12,5", "12.50") e separador de milhares
+ * ("1.234,56", "1,234.56"). Devolve NaN se estiver vazio ou inválido.
+ */
+export const parseMoney = (raw) => {
+  if (raw === null || raw === undefined) return NaN;
+  if (typeof raw === "number") return raw;
+  let v = String(raw).trim().replace(/\s/g, "");
+  if (!v) return NaN;
+  const lastComma = v.lastIndexOf(","), lastDot = v.lastIndexOf(".");
+  if (lastComma > -1 && lastDot > -1) {
+    // o último separador é o decimal; o outro é de milhares
+    v = lastComma > lastDot ? v.replace(/\./g, "").replace(",", ".") : v.replace(/,/g, "");
+  } else {
+    v = v.replace(",", ".");
+  }
+  return /^-?\d*\.?\d+$|^-?\d+\.$/.test(v) ? parseFloat(v) : NaN;
+};
+
+/** Número → texto para um campo de valor em pt-PT ("12,5"). Vazio se 0/indefinido. */
+export const toMoneyInput = (n) =>
+  n === null || n === undefined || Number(n) === 0 ? "" : String(n).replace(".", ",");

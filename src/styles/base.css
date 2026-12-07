@@ -86,3 +86,16 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: var(--beige-500);
 }
+.loading-screen {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--beige-700);
+}
+
+.loading-inline {
+  padding: 48px 0;
+  text-align: center;
+  color: var(--beige-600);
+}

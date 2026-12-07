@@ -1,54 +1,29 @@
+/* Datas guardadas só como dia ("aaaa-mm-dd") ou à meia-noite UTC (formato antigo)
+   seriam lidas como o dia anterior em fusos atrás de UTC (ex: Brasil) e a transação
+   de dia 1 caía no mês errado. Nesses casos usa-se o dia do calendário, ao meio-dia local. */
+const parseDbDate = (value) => {
+  const str = String(value);
+  const m = str.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ]00:00:00(?:\.0+)?(?:Z|\+00(?::?00)?)?)?$/);
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12).getTime();
+  return new Date(value).getTime();
+};
+
 export const fromDbTransaction = (row) => ({
   id: row.id,
-  date: new Date(row.date).getTime(),
+  date: parseDbDate(row.date),
   description: row.description,
   amount: Number(row.amount),
   type: row.type,
   categoryId: row.category_id,
-  groupId: row.group_id,
-  activityId: row.activity_id,
-  isRecurring: row.is_recurring,
-  recurringKey: row.recurring_key,
-  recurringId: row.recurring_id,
 });
 
-export const toDbTransaction = (t, userId, groupId = null, activityId = null) => ({
+export const toDbTransaction = (t, userId) => ({
   user_id: userId,
-  group_id: groupId ?? t.groupId ?? null,
-  activity_id: activityId ?? t.activityId ?? null,
   category_id: t.categoryId ?? null,
   description: t.description,
   amount: t.amount,
   type: t.type,
   date: new Date(t.date).toISOString(),
-  is_recurring: t.isRecurring ?? false,
-  recurring_key: t.recurringKey ?? null,
-  recurring_id: t.recurringId ?? null,
-});
-
-export const fromDbRecurring = (row) => ({
-  id: row.id,
-  description: row.description,
-  amount: Number(row.amount),
-  type: row.type,
-  frequency: row.frequency,
-  dayOfMonth: row.day_of_month,
-  categoryId: row.category_id,
-  groupId: row.group_id,
-  active: row.active,
-  createdAt: new Date(row.created_at).getTime(),
-});
-
-export const toDbRecurring = (r, userId, groupId = null) => ({
-  user_id: userId,
-  group_id: groupId ?? r.groupId ?? null,
-  category_id: r.categoryId ?? null,
-  description: r.description,
-  amount: r.amount,
-  type: r.type,
-  frequency: r.frequency,
-  day_of_month: r.dayOfMonth,
-  active: r.active ?? true,
 });
 
 export const fromDbGoal = (row) => ({

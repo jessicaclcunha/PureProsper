@@ -1,7 +1,15 @@
-import { createContext, useContext, useState, useEffect } from "react";
+import { createContext, useContext, useState, useEffect, useMemo } from "react";
 import { supabase } from "../lib/supabaseClient";
 
-const AuthContext = createContext();
+const AuthContext = createContext(null);
+
+const signInWithGoogle = () =>
+  supabase.auth.signInWithOAuth({
+    provider: "google",
+    options: { redirectTo: window.location.origin },
+  });
+
+const signOut = () => supabase.auth.signOut();
 
 export const AuthProvider = ({ children }) => {
   const [session, setSession] = useState(null);
@@ -20,28 +28,15 @@ export const AuthProvider = ({ children }) => {
     return () => subscription.unsubscribe();
   }, []);
 
-  const signUp = (email, password) =>
-    supabase.auth.signUp({ email, password });
+  const value = useMemo(() => ({
+    session,
+    user: session?.user ?? null,
+    loading,
+    signInWithGoogle, signOut,
+  }), [session, loading]);
 
-  const signIn = (email, password) =>
-    supabase.auth.signInWithPassword({ email, password });
-
-  const signInWithGoogle = () =>
-    supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo: window.location.origin },
-    });
-
-  const signOut = () => supabase.auth.signOut();
-
-  return (
-    <AuthContext.Provider value={{
-      session, user: session?.user ?? null, loading,
-      signUp, signIn, signInWithGoogle, signOut,
-    }}>
-      {children}
-    </AuthContext.Provider>
-  );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useAuth = () => useContext(AuthContext);

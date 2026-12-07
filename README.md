@@ -26,9 +26,6 @@ Vista mensal ou anual (alternável no `MonthPicker`) com saldo do período, tota
 ### Transações
 CRUD completo com pesquisa por descrição, ordenação (data / valor / nome) e filtro por tipo (receita/despesa). As transações são agrupadas por mês na listagem. Em mobile, arrastar um item para a esquerda revela a opção de eliminar (swipe-to-delete).
 
-### Transações recorrentes
-Define uma despesa/receita (ex: renda, Netflix, salário) com frequência — semanal, quinzenal, mensal ou anual — e o `useRecurringInjector` gera automaticamente, ao iniciar sessão, todas as ocorrências que ainda faltam desde a criação até hoje, evitando duplicados através de uma `recurring_key` única por ocorrência.
-
 ### Categorias
 Cada categoria tem ícone (emoji livre), cor e um orçamento mensal opcional. Podem ser só de despesa, só de receita, ou "ambos". Categorias com orçamento definido acionam alertas visuais (`BudgetAlerts`) quando o gasto se aproxima (≥80%) ou ultrapassa o limite.
 
@@ -53,12 +50,15 @@ A vista anual (`AnnualView`) acrescenta um "gauge" de saúde financeira global (
 EUR, USD, GBP e BRL, escolhida em **Minha Conta → Preferências** e guardada nos metadados do utilizador Supabase — aplica-se instantaneamente a toda a app via `CurrencyContext`.
 
 ### Exportação & Backup
-- **CSV** — tabela simples para Excel/Sheets.
+- **CSV** — tabela simples para Excel/Sheets; também é possível importar transações a partir de um CSV no mesmo formato.
 - **JSON** — dados estruturados com estatísticas agregadas.
-- **Backup completo** — inclui transações, categorias, metas e recorrências; pode ser restaurado noutra conta (os IDs são remapeados, os dados são *adicionados*, não substituem os existentes).
+- **Backup completo** — inclui transações, categorias e metas; pode ser restaurado noutra conta (os IDs são remapeados, os dados são *adicionados*, não substituem os existentes).
 
 ### Autenticação
-Email/palavra-passe (com confirmação de email obrigatória antes de aceder à app) ou login com Google, ambos via Supabase Auth.
+Login com Google via Supabase Auth.
+
+### Desenvolvimento local
+Com `npm run dev` em `localhost`, a app entra sem login com um utilizador de teste e usa dados de exemplo guardados só no browser (`src/lib/localClient.js`) — não toca no Supabase. O botão **Repor dados** no topo volta aos dados de exemplo. Para testar contra o Supabase real em localhost, define `VITE_LOCAL_MODE=false` no `.env.local`. Em produção este modo nunca está ativo.
 
 ## Tecnologias usadas
 
@@ -72,20 +72,21 @@ Sem Redux nem gestor de estado externo: o estado global vive em três Contexts (
 
 ```
 src/
-├── components/   # UI — um componente por ecrã/secção
-│   ├── Dashboard.jsx          # saldo + receitas/despesas do período
-│   ├── TransactionList.jsx    # CRUD de transações
-│   ├── CategoryManager.jsx    # CRUD de categorias
-│   ├── SavingsGoals.jsx       # metas de poupança
-│   ├── AnalysisView.jsx       # previsão / categorias / padrões
-│   ├── AnnualView.jsx         # vista anual completa
-│   ├── GamificationPanel.jsx  # score, streak, conquistas, desafios
-│   ├── Account.jsx            # perfil, preferências, sign out
-│   └── Auth.jsx                # login / registo / confirmação de email
-├── contexts/     # AuthContext, CategoriesContext, CurrencyContext
-├── hooks/        # useGamification (score/streak/conquistas), useRecurringInjector
-├── lib/          # supabaseClient, mappers (linha da BD ⇄ objeto da app), currency
-├── styles/       # 1 ficheiro CSS por secção, todos importados em index.css
+├── App.jsx            # AuthGate + navegação entre vistas (vistas pesadas em lazy load)
+├── components/
+│   ├── account/       # Minha Conta, gamificação
+│   ├── analysis/      # Análise, vista anual, exportação/backup
+│   ├── auth/          # login / registo / confirmação de email
+│   ├── categories/    # CRUD de categorias
+│   ├── common/        # peças reutilizáveis (LoadingScreen, AnimatedCounter)
+│   ├── dashboard/     # saldo, orçamentos, insights, MonthPicker
+│   ├── goals/         # metas de poupança
+│   ├── layout/        # Header
+│   └── transactions/  # lista, formulário, swipe-to-delete
+├── contexts/          # AuthContext, CategoriesContext, CurrencyContext
+├── hooks/             # useTransactions (CRUD), useGamification
+├── lib/               # supabaseClient, mappers, currency, dates, csv, download
+└── styles/            # 1 ficheiro CSS por secção, todos importados em index.css
 public/
 └── logo.svg / logo.png
 ```
